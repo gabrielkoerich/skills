@@ -72,7 +72,7 @@ For any agent that supports `SKILL.md` files, copy the skill directory into the 
 
 | Skill | Description | Requirements |
 |-------|-------------|--------------|
-| [act](https://github.com/gabrielkoerich/skills/blob/main/act/SKILL.md) | Run GitHub Actions workflows locally with act. Use it whenever you create or change a file in .github/workflows, before pushing that change, to debug a failing CI job without a push and wait, and whenever the user asks to run, test or reproduce CI locally. Prefer it over pushing to see if a workflow works. | See SKILL.md |
+| [act](https://github.com/gabrielkoerich/skills/blob/main/act/SKILL.md) | Run GitHub Actions workflows locally with act. Use it only when the user asks to run, test, debug or reproduce a workflow or CI job locally. A change to a file in .github/workflows does not call for it on its own. | See SKILL.md |
 | [apple-calendar](https://github.com/gabrielkoerich/skills/blob/main/apple-calendar/SKILL.md) | Apple Calendar.app integration for macOS. CRUD operations for events, search, and multi-calendar support. | See SKILL.md |
 | [beancount-analytics](https://github.com/gabrielkoerich/skills/blob/main/beancount-analytics/SKILL.md) | Analyze Beancount ledgers with reusable CLI reports and question-driven queries. Use when user asks for last month/last 12 months reports, spending breakdowns, savings trends, or direct finance questions from a .bean ledger. | See SKILL.md |
 | [binance-prices](https://github.com/gabrielkoerich/skills/blob/main/binance-prices/SKILL.md) | Fetch cryptocurrency prices from Binance public API (no API key required). Use when user asks for BTC, ETH, SOL, or any crypto price from Binance. | See SKILL.md |
