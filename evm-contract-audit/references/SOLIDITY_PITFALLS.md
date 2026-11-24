@@ -167,6 +167,10 @@ contract TransientReentrancyGuard {
 rg -n "tstore|tload|TSTORE|TLOAD" --type sol
 ```
 
+**Transient storage is per transaction, not per call.** A `tstore` value survives every later call in the same transaction until the transaction ends or the code clears it. In 2026 this caused two exploits. Startale ERC-7579 accounts used a transient flag as the init guard, and a later call in the same transaction re-ran init. zkLink Nova never cleared a transient authenticated hash, and a second call reused it. Clear transient state at the end of the call that sets it, and never use it for a guard that must last only one frame or for longer than one transaction.
+
+Solidity 0.8.28 to 0.8.33 with the IR pipeline could emit `sstore` where `tstore` was meant, or the reverse, when a persistent and a transient variable of the same type were both cleared ("TSTORE Poison", security alert of Feb 18, 2026). Contracts compiled with those versions and `--via-ir` that clear transient variables need a check of the emitted opcodes.
+
 ---
 
 ## CREATE2 / CREATE3 Deployment Patterns
@@ -239,6 +243,41 @@ function sum(uint256[] calldata arr) external pure returns (uint256) { /* no cop
 
 ---
 
+## Narrowing Casts
+
+Solidity 0.8 checks arithmetic, but explicit casts truncate silently. `uint128(x)` keeps the low 128 bits. Notional V1 (Sep 2026, about $1.73M) computed `uint128(balance.abs())` on a debt of exactly 2^128, which became 0, so the free-collateral check passed. The same file used SafeCast elsewhere. Use `SafeCast.toUint128` and grep for raw casts on balances and debts. Contracts on 0.6 or 0.7 have no checked arithmetic at all: Truebit (Jan 2026, about $26.4M) wrapped a bonding-curve price to 0 with an unchecked addition.
+
+```bash
+rg -n "\buint(8|16|32|64|96|128|160|192|224)\(" --type sol | rg -v "SafeCast|type\("
+rg -n "pragma solidity\s*[\^~>=]*0\.[4-7]\." --type sol
+```
+
+---
+
+## Compiler and Toolchain Advisories (2026)
+
+Check the compiler and proving-system versions the contracts were built with against current advisories. No 2026 Solidity or Vyper bug was linked to a loss, but two exploits came from fixes that existed upstream and were never deployed.
+
+| Date | Component | Issue |
+|------|-----------|-------|
+| Feb 18 | Solidity 0.8.28 to 0.8.33, via-IR | Transient and persistent clearing helpers collide, wrong store opcode emitted |
+| Jul 9 | Solidity Yul optimizer | Unsound spill across mutually recursive functions, and an inheritance order reversal |
+| Sep 10 | Solidity from 0.8.26 | Named custom-error arguments in `require` encoded in call-site order, fixed in 0.8.37. `delete` on an in-memory bytes element clears the whole word |
+| Oct 22 | Solidity Yul optimizer | Stale bookkeeping treats aliased locations as distinct, giving stale loads or dropped stores |
+| Nov 19 | Solidity | Copying a storage struct onto a struct that contains it overwrites the source mid-copy |
+| Oct 2026 | Vyper 0.3.8 to 0.5.0b1 | Ternary nested-array miscompilation (CVE-2026-114115) |
+| Sep 2026 | Barretenberg (Noir) | IPA soundness bug fixed in May. Payy kept an older build and lost 1.92M USDC to a forged proof |
+| Aug 2026 | Cosmos EVM | Staking precompile balance underflow. Fix merged in May but not backported, about $5.7M lost across six chains |
+
+Sources: [Solidity security alerts](https://soliditylang.org/blog/category/security-alerts/), [Certora: Payy forged ZK proof](https://www.certora.com/blog/payy-exploit-forged-zk-proof-attack), [Cosmos EVM post-mortem](https://github.com/cosmos/security/blob/main/communications/cosmos_evm_GHSA-7g4w-cg88-2cq2_post_mortem.md).
+
+```bash
+rg -n "pragma solidity" --type sol | sort | uniq -c
+rg -n "viaIR|via_ir|via-ir" foundry.toml hardhat.config.* 2>/dev/null
+```
+
+---
+
 ## Consolidated Quick-Reference Grep Patterns
 
 ```bash
@@ -296,3 +335,7 @@ rg -n "memory.*external" --type sol
 | Ronin Bridge | $624M | Compromised multisig keys | Low `threshold`; no withdrawal rate limits |
 | Wormhole | $326M | Signature verification bypass | External/user-supplied verifier address |
 | Nomad Bridge | $190M | Zero-value trusted root after upgrade | Missing zero checks in initializer |
+| Notional V1 (2026) | $1.73M | Raw `uint128()` cast truncated debt to 0 | `uint128(` without SafeCast |
+| Truebit (2026) | $26.4M | Unchecked addition in a 0.6 bonding curve | `pragma solidity 0.6`, no SafeMath |
+| Startale (2026) | ~$3K | Transient init guard reused in the same transaction | `tstore` in an init path |
+| zkLink Nova (2026) | $783K | Transient auth hash never cleared | `tstore` with no matching clear |

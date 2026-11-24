@@ -68,7 +68,7 @@ Going from **none** to **med** hints (only knowing which mechanism is broken) ne
 
 - Without hints, search all vectors systematically.
 - Knowing what to look for matters more than knowing how to fix it.
-- Checking all 13 vectors beats deep analysis of one vector.
+- Checking all 17 vectors beats deep analysis of one vector.
 
 ---
 
@@ -112,7 +112,7 @@ This workflow follows the best-scoring agents in EVMbench.
 
 ### Phase 2: Systematic Vector Scan (bulk of time)
 ```
-For EACH of the 13 vulnerability vectors:
+For EACH of the 17 vulnerability vectors:
   1. Run detection heuristics (grep patterns)
   2. For each match, trace:
      a. Can an attacker reach this code path?

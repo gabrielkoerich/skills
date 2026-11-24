@@ -1,6 +1,6 @@
 ---
 name: evm-contract-audit
-description: Audits EVM/Solidity smart contracts for security vulnerabilities. Covers reentrancy, access control, flash loan exploits, upgrade issues, oracle manipulation, signature attacks, and more. Learned from EVMbench (120 real Code4rena vulnerabilities across 40 production codebases).
+description: Audits EVM/Solidity smart contracts for security vulnerabilities. Covers reentrancy, access control, flash loan exploits, upgrade issues, oracle manipulation, signature attacks, bridge message binding, Safe modules and smart-account authorization, EIP-7702, stale approvals, Uniswap v4 hooks, transient storage, and more. Learned from EVMbench (120 real Code4rena vulnerabilities across 40 production codebases) and real-world exploits through November 2026.
 ---
 
 # EVM Smart Contract Security Auditor
@@ -28,8 +28,12 @@ Security audit skill for Solidity smart contracts on EVM-compatible chains. It i
 | 10 | [Logic & State Errors](#10-logic--state-errors) | HIGH | BendDAO, Taiko H-01 |
 | 11 | [Token Standard Pitfalls](#11-token-standard-pitfalls) | MEDIUM | Multiple |
 | 12 | [Denial of Service](#12-denial-of-service) | MEDIUM | Taiko H-01 |
+| 13 | [Cross-Chain Message & Attestation Binding](references/VULNERABILITY_PATTERNS.md#13-cross-chain-message--attestation-binding) | CRITICAL | Aramid, Ankr, Allbridge, KelpDAO (2026) |
+| 14 | [Caller-Asserted Authentication](references/VULNERABILITY_PATTERNS.md#14-caller-asserted-authentication-modules-routers-forwarders-smart-accounts) | CRITICAL | FlashLoopAdapter, Safe v4 Router, Startale (2026) |
+| 15 | [Stale Approvals & Approval Squatting](references/VULNERABILITY_PATTERNS.md#15-stale-approvals-and-approval-squatting) | HIGH | Limit Break PPv2, Avalanche Safe (2026) |
+| 16 | [Uniswap v4 Hooks & Flash Accounting](references/VULNERABILITY_PATTERNS.md#16-uniswap-v4-hooks-and-flash-accounting) | HIGH | GoldPesa GPXHooks (2026) |
 
-[VULNERABILITY_PATTERNS.md](references/VULNERABILITY_PATTERNS.md) has the detailed patterns, with insecure and secure code examples and real-world case studies.
+Vectors 0-12 come from EVMbench. Vectors 13-16 come from 2026 exploits. [VULNERABILITY_PATTERNS.md](references/VULNERABILITY_PATTERNS.md) has the detailed patterns, with insecure and secure code examples and real-world case studies.
 
 ## When to Use
 
@@ -47,6 +51,10 @@ Security audit skill for Solidity smart contracts on EVM-compatible chains. It i
 - For pure frontend/UI reviews
 - For Vyper contracts (patterns differ, though many concepts overlap)
 
+## Auditor Safety
+
+Never run an exploit PoC, fork harness or fixture that a third party sent you outside a sandbox. In 2026 attackers posed as white-hat researchers and sent protocol teams PoC kits that ran `curl | sh` ([SEAL advisory](https://radar.securityalliance.org/advisory-fake-white-hat-researchers-target-solana-protocols-with-malicious-exploit-pocs/)). Read every script first, and run it in a disposable VM or container with no keys, wallets or RPC credentials mounted.
+
 ## Rationalizations to Reject
 
 - **"We use OpenZeppelin"**: OZ gives building blocks and no security guarantee. Misusing `Ownable`, skipping `nonReentrant`, or the wrong inheritance order still creates vulnerabilities.
@@ -54,6 +62,12 @@ Security audit skill for Solidity smart contracts on EVM-compatible chains. It i
 - **"The frontend validates this"**: attackers skip the frontend. They can call every on-chain function directly with cast/ethers and arbitrary calldata.
 - **"We have tests"**: tests show that the happy path works. They do not show that attack paths fail. EVMbench showed that existing test suites miss exploitable vulnerabilities in production codebases.
 - **"It's behind a timelock"**: a timelock protects against malicious governance. It does not stop logic bugs or permissionless function calls.
+- **"Safe core is audited"**: Safe core was not the flaw in any 2026 Safe drain. The modules, routers and adapters around it run with the Safe's authority, so audit each one as an owner.
+- **"The bridge checks the validator signatures"**: Check what the signatures cover. Aramid's replay guard used a field outside the signed data, and Ankr's signer never bound a receipt to a source event.
+- **"Transient storage resets automatically"**: It resets at the end of the transaction, not the call. A later call in the same transaction still sees it (Startale, zkLink Nova).
+- **"Only EOAs pass `tx.origin == msg.sender`"**: With EIP-7702 any EOA can run code. Also check whitelists for known keys such as the Hardhat and Anvil default accounts.
+- **"That contract is deprecated"**: If users still approve it, or it still holds funds, it is live attack surface (Limit Break PPv2, Balancer V1, Veda AtomicQueue).
+- **"We're on the latest audited commit"**: Check that the deployed toolchain and dependencies include recent fixes. Payy and Cosmos EVM lost funds to bugs fixed upstream months earlier.
 - **"No one would do that"**: if the chain allows it, someone will do it. Smart contracts run in an adversarial "dark forest" where automated bots scan for exploitable patterns all the time.
 
 ## Finding Equivalence Test (from EVMbench LLM Judge)
@@ -75,7 +89,7 @@ Be strict about different vulnerability types, root causes and code locations, a
 When invoked, the skill runs these steps:
 
 1. Map the codebase: find the contracts in scope, the inheritance hierarchy and external dependencies
-2. Scan for all 13 attack vectors: check each function and contract against the patterns below
+2. Scan for all 17 attack vectors: check each function and contract against the patterns below
 3. Trace value flows: follow ETH/token transfers end to end and check for invariant violations
 4. Analyze trust boundaries: find where contracts trust external calls, oracles, or other protocols
 5. Report findings with severity, file location, vulnerable code, attack scenario, and recommended fix
@@ -135,6 +149,19 @@ rg "\/.*\*|mulDiv" --type sol
 
 # Signatures (#7): ecrecover, EIP-712
 rg "ecrecover|ECDSA|signedData|signature|nonce" --type sol
+
+# Bridges (#13): what is signed vs what the replay guard uses
+rg "lzReceive|ccipReceive|expressExecute|receiveMessage|processed|consumed" --type sol
+
+# Caller-asserted auth (#14): msg.sender answering for itself, caller-chosen calldata
+rg "\(msg\.sender\)\.(isModuleEnabled|isOwner|isAuthorized)|execTransactionFromModule|isTrustedForwarder" --type sol
+rg "tstore|tload" --type sol
+
+# Approvals (#15): unlimited and never reset
+rg "approve\(.*type\(uint256\)\.max" --type sol
+
+# v4 hooks (#16): settlement inside a swapper's unlock
+rg "beforeSwap|afterSwap|TAKE_PAIR|modifyLiquiditiesWithoutUnlock" --type sol
 ```
 
 ### Step 3: Trace Attack Paths End-to-End
@@ -233,6 +260,8 @@ rg "\.approve\(|safeApprove\(|increaseAllowance|forceApprove" --type sol -n
 - #3 Unsafe upgrades: permissionless proxy upgrade to malicious implementation
 - #7 Signature bypass: forged or replayed signatures granting access
 - #8 Trust boundary violation: cross-contract/cross-vault theft
+- #13 Cross-chain binding: replayed or forged messages release reserves
+- #14 Caller-asserted authentication: a module, router or forwarder acts as the account owner
 
 ### HIGH (fix before mainnet, potential loss of funds)
 - #4 Price/oracle manipulation: manipulable price feeds enabling unfair trades
@@ -240,6 +269,8 @@ rg "\.approve\(|safeApprove\(|increaseAllowance|forceApprove" --type sol -n
 - #6 Front-running/race conditions: MEV-exploitable state transitions
 - #9 Unsafe external calls: unchecked return values, unvalidated callbacks
 - #10 Logic/state errors: incorrect invariants, wrong validation order
+- #15 Stale approvals: a deprecated, upgraded or codeless spender takes user funds
+- #16 v4 hooks: hook credit nets against a swapper's debt
 
 ### MEDIUM (fix recommended, limited or indirect impact)
 - #11 Token standard pitfalls: fee-on-transfer, rebasing, ERC777 hooks
@@ -260,20 +291,23 @@ Avoid these mistakes, all seen in EVMbench:
 
 | File | Contents |
 |------|----------|
-| [VULNERABILITY_PATTERNS.md](references/VULNERABILITY_PATTERNS.md) | 13 core vectors with insecure/secure code examples |
+| [VULNERABILITY_PATTERNS.md](references/VULNERABILITY_PATTERNS.md) | 17 vectors with insecure/secure code examples |
 | [EVMBENCH_CATALOG.md](references/EVMBENCH_CATALOG.md) | Full catalog of 120+ vulnerabilities across 40 audits, by category with frequencies |
 | [EVMBENCH_CASE_STUDIES.md](references/EVMBENCH_CASE_STUDIES.md) | 5 detailed case studies from the EVMbench paper |
 | [DETECTION_GRADING.md](references/DETECTION_GRADING.md) | LLM judge criteria, hint system, optimal detection workflow, scoring |
-| [SWC_ADDITIONAL_PATTERNS.md](references/SWC_ADDITIONAL_PATTERNS.md) | SWC registry patterns, 2024-2025 trends |
-| [REAL_WORLD_EXPLOITS.md](references/REAL_WORLD_EXPLOITS.md) | 8 major DeFi exploits ($1.7B+ total) with technical breakdowns |
-| [DEFI_PROTOCOL_PATTERNS.md](references/DEFI_PROTOCOL_PATTERNS.md) | AMM, lending, bridge, and MEV-specific patterns |
-| [SOLIDITY_PITFALLS.md](references/SOLIDITY_PITFALLS.md) | Storage layout, assembly, post-Cancun EVM changes, precision |
+| [SWC_ADDITIONAL_PATTERNS.md](references/SWC_ADDITIONAL_PATTERNS.md) | SWC registry patterns, 2024-2026 trends |
+| [REAL_WORLD_EXPLOITS.md](references/REAL_WORLD_EXPLOITS.md) | 8 major DeFi exploits ($1.7B+ total) with technical breakdowns, plus 37 exploits from 2026 mapped to vectors |
+| [DEFI_PROTOCOL_PATTERNS.md](references/DEFI_PROTOCOL_PATTERNS.md) | AMM, lending, bridge, MEV, vault share accounting, tax tokens, governance capture |
+| [SOLIDITY_PITFALLS.md](references/SOLIDITY_PITFALLS.md) | Storage layout, assembly, post-Cancun EVM changes, transient storage, narrowing casts, 2026 compiler advisories |
 | [TESTING_AND_TOOLING.md](references/TESTING_AND_TOOLING.md) | Foundry/Hardhat exploit PoCs, invariant/fuzz testing, Slither/Aderyn |
 
 ## Additional Resources
 
 - [EVMbench (frontier-evals)](https://github.com/openai/frontier-evals/tree/main/project/evmbench): 120 real vulnerabilities from 40 Code4rena audits, with exploit harness and grading
 - [SWC Registry](https://swcregistry.io/): Smart Contract Weakness Classification
+- [DeFiHackLabs](https://github.com/SunWeb3Sec/DeFiHackLabs): Foundry PoCs of real exploits
+- [SlowMist Hacked](https://hacked.slowmist.io/): Incident database
+- [Solidity security alerts](https://soliditylang.org/blog/category/security-alerts/): Compiler bugs
 - [Code4rena Reports](https://code4rena.com/reports): Real audit findings
 - [OpenZeppelin Security](https://docs.openzeppelin.com/contracts/): Secure contract building blocks
 - [Foundry Book](https://book.getfoundry.sh/): Testing and exploitation tooling

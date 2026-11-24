@@ -200,3 +200,86 @@ rg -n "amountOutMin|minAmountOut|deadline" --type sol
 ```
 
 Mitigation: use commit-reveal schemes for high-value operations. Do not trust non-finalized blocks for irreversible actions.
+
+---
+
+## Vault & Share Accounting Patterns (2026)
+
+Small vaults lost money to share math more often than to any other code bug in 2026. Check each of these:
+
+| Check | 2026 case |
+|-------|-----------|
+| `totalAssets()` counts every asset the vault holds, including small or dust positions | K3 sBOLD: collateral below a threshold was left out, so shares minted cheap |
+| Array inputs match the asset count (`amounts.length == tokens.length`) | ACryptoS: a one-element array valued holdings in token0 only |
+| Every exit path reduces the same recorded quantities once | UNCX: `release()` skipped the deposit, `cancel()` deducted it again |
+| A burn clamped to the caller's balance also clamps what it records | Zentra: `_burn(user, 0)` still recorded the full repayment |
+| Public fee or index updates cannot be looped against issue and redeem | Set Protocol: public `actualizeFee()` rounded up with `divCeil` |
+| Rewards snapshot reward debt at deposit | AlpsCon: a flash-loaned stake claimed past rewards |
+
+```bash
+rg -n "function totalAssets" --type sol -A 25
+rg -n "uint256\[\] (calldata|memory) amounts" --type sol -A 10 | rg -n "length"
+rg -n "function (actualize|accrue|update|sync)\w*\(\) (external|public)" --type sol
+```
+
+---
+
+## Lending: Thin Collateral and Donations (2026)
+
+Tectonic ($120M borrowed, rolled back), Moonwell MAMO ($9.1M bad debt) and Venus THE ($2.15M) repeated the same shape: a thin-liquidity token listed as collateral, its price pushed up in one transaction, then borrowed against. Moonwell's supply cap only checked mint inputs, so a direct transfer to the market raised the exchange rate 3.68x past the cap.
+
+- Cap collateral by market depth, not only by a fixed supply cap.
+- Measure the cap against the market's real balance, not against minted amounts, or donations bypass it.
+- Block borrowing and re-supplying the same asset in one transaction.
+- Bound how far the oracle price can move per block, and use a TWAP for thin assets.
+- Treat each oracle change through governance as a code change: review and test the price it gives on a fork (Moonwell cbETH, Feb 2026).
+
+```bash
+rg -n "supplyCap|borrowCap|collateralFactor" --type sol -B 3 -A 6
+rg -n "getCash|balanceOf\(address\(this\)\)" --type sol -A 4 | rg -n "exchangeRate|totalSupply"
+```
+
+---
+
+## Bridge Mint Caps and Pauses (2026)
+
+Every 2026 bridge drain that started with one key or one verifier (KelpDAO, Fusionist, Ankr, Gonka, The Sandbox) ran to the full reserve because nothing bounded it. Fusionist's 1:1 redemption then let traders empty the source-chain reserve with the crashed tokens.
+
+- Per-window mint and release caps per token.
+- A pause that a separate guardian key can trigger.
+- Redemption limits on the source chain that track supply on the destination chain.
+
+See vector #13 in [VULNERABILITY_PATTERNS.md](VULNERABILITY_PATTERNS.md) for message binding.
+
+---
+
+## Tax Tokens That Burn From the Pair (BSC)
+
+A tax token whose `_transfer` burns tokens from the AMM pair and calls `pair.sync()` mid-transfer lets an attacker set the pair's reserve. TENDRIL (Nov 2026, about $555K) burned from the pair and synced before the seller's tokens were credited, locking the reserve at 6,678 wei against 4.42M USDT. NEM, RWC, LOOPSDAO and others fell to the same pattern, and BSC sees one almost every week.
+
+```bash
+rg -n "function _transfer" --type sol -A 40 | rg -n "sync\(\)|_burn\(.*pair|balanceOf\(pair"
+```
+
+Never burn from or `sync()` a pair inside a token transfer. When integrating, treat a token that does as able to move the pool price on any transfer.
+
+---
+
+## Governance Capture (2026)
+
+Beanstalk (2022) used a flash loan. In 2026 attackers mostly bought cheap votes:
+
+| Case | Weakness |
+|------|----------|
+| X100 (Oct, $4.85M) | Treasury seats awarded by token balance at election time, no snapshot, flash-loanable |
+| Yapeswap (Oct) | Quorum of 0, a vote of 0.000055% of supply took the `feeToSetter` role |
+| Term Finance (Aug, $8.5M) | Majority of a thinly held governance token bought cheaply |
+| Hifi (Oct) | Last-minute votes passed a proposal that swept collateral and minted 25M HIFI |
+
+- Voting weight from a checkpoint taken before the proposal (`getPastVotes`), never from `balanceOf`.
+- Quorum set against the cost to buy it, and never 0.
+- A timelock on execution plus a veto, so a captured vote leaves time to respond.
+
+```bash
+rg -n "quorum|getVotes|getPastVotes|balanceOf\(.*voter" --type sol -B 2 -A 4
+```

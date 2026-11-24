@@ -207,6 +207,18 @@ rg "ecrecover" --type sol -n
 6. Merkle tree attacks: leaf pre-image and second pre-image in airdrop contracts
 7. Oracle manipulation: multi-step, multi-protocol, multi-tx attacks replace simple spot price manipulation
 
+## 2026 DeFi Exploit Trends
+
+1. Bridge message binding: replay keys outside the signed data, signatures not tied to a source event, attested fields trusted as minted funds (vector #13)
+2. Smart-account extensions: Safe modules, routers, adapters and forwarders that ask the caller to authorize itself (vector #14)
+3. Stale approvals to deprecated or immutable spenders, and approvals to addresses with no code on that chain (vector #15)
+4. Uniswap v4 hooks settling inside a swapper's unlock (vector #16)
+5. Transient storage used for state that must end with the call (init guards, auth hashes)
+6. Share math in small ERC-4626 and multi-asset vaults, see [DEFI_PROTOCOL_PATTERNS.md](DEFI_PROTOCOL_PATTERNS.md)
+7. Cheap governance capture, and fixes that exist upstream but were never deployed
+
+[REAL_WORLD_EXPLOITS.md](REAL_WORLD_EXPLOITS.md) lists the 2026 incidents behind these trends.
+
 ---
 
 ## SWC Quick Reference
