@@ -134,7 +134,7 @@ print(f'Owner: ', json.load(open('account.json'))['owner'])
 
 ```bash
 # Disassemble bytecode
-cast disassemble <ADDRESS> --rpc-url <RPC>
+cast disassemble $(cast code <ADDRESS> --rpc-url <RPC>)
 
 # Extract function selectors from bytecode (first 4 bytes of keccak256)
 cast selectors $(cast code <ADDRESS> --rpc-url <RPC>)
@@ -183,6 +183,6 @@ cast etherscan-source <ADDRESS> --chain mainnet -d ./verified-source
 
 After decoding, use the audit skills for vulnerability analysis:
 
-- `/solana-security-audit`: 35 attack vectors across Anchor, native Rust, and Pinocchio
+- `/solana-security-audit`: 70 attack vectors across Anchor, native Rust, and Pinocchio
 - `/solana-best-practices`: 31 vulnerability patterns + case studies + Token-2022 security
 - `/evm-contract-audit`: 120 real vulnerabilities from Code4rena
