@@ -243,11 +243,12 @@ rg -n "getCash|balanceOf\(address\(this\)\)" --type sol -A 4 | rg -n "exchangeRa
 
 ## Bridge Mint Caps and Pauses (2026)
 
-Every 2026 bridge drain that started with one key or one verifier (KelpDAO, Fusionist, Ankr, Gonka, The Sandbox) ran to the full reserve because nothing bounded it. Fusionist's 1:1 redemption then let traders empty the source-chain reserve with the crashed tokens.
+Every 2026 bridge drain that started with one key or one verifier (KelpDAO, Fusionist, Ankr, Gonka, The Sandbox) ran to the full reserve because nothing bounded it. Chainflip (Nov 2026) shows a threshold signer set fails the same way once its key shares leak: about $12.6M left the Bitcoin and Ethereum vaults, and more BTC was taken three hours after the first key rotation. Fusionist's 1:1 redemption then let traders empty the source-chain reserve with the crashed tokens.
 
 - Per-window mint and release caps per token.
 - A pause that a separate guardian key can trigger.
 - Redemption limits on the source chain that track supply on the destination chain.
+- A key rotation runbook that moves every vault and address the old key controls, then checks none is still reachable (Chainflip lost 10.48 BTC after its first rotation).
 
 See vector #13 in [VULNERABILITY_PATTERNS.md](VULNERABILITY_PATTERNS.md) for message binding.
 

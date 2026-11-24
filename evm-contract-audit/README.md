@@ -64,7 +64,7 @@ Use it to audit any EVM/Solidity smart contract. The skill scans for all 17 vuln
 | `references/EVMBENCH_CASE_STUDIES.md` | 5 detailed case studies + statistical insights |
 | `references/DETECTION_GRADING.md` | LLM judge criteria, hint system, optimal detection workflow |
 | `references/SWC_ADDITIONAL_PATTERNS.md` | SWC registry + 2024-2026 DeFi exploit trends |
-| `references/REAL_WORLD_EXPLOITS.md` | 8 major DeFi exploits ($1.7B+ total) and 37 from 2026 |
+| `references/REAL_WORLD_EXPLOITS.md` | 8 major DeFi exploits ($1.7B+ total) and 38 from 2026 |
 | `references/DEFI_PROTOCOL_PATTERNS.md` | AMM, lending, bridge, MEV, vault accounting, tax tokens, governance |
 | `references/SOLIDITY_PITFALLS.md` | Storage, assembly, post-Cancun EVM changes, transient storage, casts, 2026 compiler advisories |
 | `references/TESTING_AND_TOOLING.md` | Foundry/Hardhat testing & static analysis |
