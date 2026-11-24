@@ -1,6 +1,6 @@
 ---
 name: solana-security-audit
-description: "Comprehensive Solana smart contract security auditor. Covers 65+ attack vectors across Anchor, native Rust, and Pinocchio: sealevel attacks, arithmetic safety, CPI exploits, oracle manipulation, Token-2022 extension risks, donation and forced-balance accounting DoS, asymmetric paired accounting, loss-blind refreshes, JIT deposit sniping, exposure limits on the wrong base or grouping, multi-asset denomination collapse, durable-nonce replay on admin instructions, the on-chain/off-chain trust boundary (forged events, CPI log spoofing, unauthenticated webhooks, sponsored fee payers, keeper keys), upgrade authority, on-chain randomness, and real-world case studies through 2026 (Loopscale, DeFiTuna, Drift)."
+description: "Comprehensive Solana smart contract security auditor. Covers 70 attack vectors across Anchor, native Rust, and Pinocchio: sealevel attacks, arithmetic safety, CPI exploits, oracle manipulation, Token-2022 extension risks, donation and forced-balance accounting DoS, asymmetric paired accounting, loss-blind refreshes, JIT deposit sniping, exposure limits on the wrong base or grouping, multi-asset denomination collapse, collateral priced as the wrong asset, vault NAV set by a seller's terms, governance capture, durable-nonce replay on admin instructions, the on-chain/off-chain trust boundary (forged events, CPI log spoofing, unauthenticated webhooks, sponsored fee payers, keeper keys, off-chain co-signers), upgrade authority and deprecated programs, on-chain randomness, and real-world case studies through November 2026 (Loopscale, Drift, DeFiTuna, Aquifer, Raydium, Across, BonkDAO)."
 ---
 
 # Solana Security Audit
@@ -53,10 +53,11 @@ description: "Comprehensive Solana smart contract security auditor. Covers 65+ a
  - E34: No built-in account validation (all checks manual)
  - E35: `no_allocator!` / `lazy_program_entrypoint!` pitfalls
 
-### Section F: Oracle & Price Feed Security (36-38)
+### Section F: Oracle & Price Feed Security (36-38, 67)
  - F36: Oracle staleness & confidence (Pyth/Switchboard)
  - F37: Manipulable price source (spot AMM / illiquid collateral)
  - F38: Oracle account / feed ID substitution
+ - F67: Collateral identity not bound to the deposited mint (cheap token priced as an expensive one, decimals mismatch)
 
 ### Section G: Token-2022 / SPL Token Extensions (39-43)
  - G39: Token program confusion (SPL vs Token-2022, `InterfaceAccount`)
@@ -70,12 +71,12 @@ description: "Comprehensive Solana smart contract security auditor. Covers 65+ a
  - H45: Zero-copy / `AccountLoader` footguns
  - H46: Insecure on-chain randomness (use VRF)
  - H47: Durable nonce replay / out-of-context signing
- - H48: Program upgrade authority risk
+ - H48: Program upgrade authority risk (incl. deprecated programs that still hold funds, upgrades that add bugs)
  - H49: Compute budget exhaustion (DoS)
  - H50: State compression / cNFT proof validation
  - H51: Address Lookup Table risks
 
-### Section I: Economic & Accounting Invariants (52-61)
+### Section I: Economic & Accounting Invariants (52-61, 68-69)
  - I52: Donation / forced-balance griefing on strict accounting invariants (`require_eq!` against a donatable balance)
  - I53: Vault share-price inflation via donation (first depositor, round to zero)
  - I54: Griefable liveness on attacker-influenced inputs
@@ -86,13 +87,16 @@ description: "Comprehensive Solana smart contract security auditor. Covers 65+ a
  - I59: Unbounded protocol-funded subsidy
  - I60: Exposure limits on the wrong base (fixed liabilities in the total) or the wrong grouping (names instead of failure domains)
  - I61: Denomination collapse in multi-asset accounting (secondary-asset value claimed as primary at par)
+ - I68: Vault values an asset on terms its seller set (attacker-chosen rate inflates NAV)
+ - I69: Governance capture with bought or borrowed voting power
 
-### Section J: On-Chain / Off-Chain Trust Boundary (62-66)
+### Section J: On-Chain / Off-Chain Trust Boundary (62-66, 70)
  - J62: Unauthenticated identity fields in emitted events
  - J63: On-chain action not binding the account off-chain code assumes
  - J64: Keeper key acting on unvalidated off-chain input
  - J65: Forged transaction provenance at the consumer (CPI log attribution, signer read from an event, unauthenticated webhook)
  - J66: Sponsored fee payer signing user-shaped transactions (uncapped priority fee)
+ - J70: Off-chain co-signer treated as a policy boundary
 
 For detailed patterns with full insecure/secure/recommended code, see [VULNERABILITY_PATTERNS.md](references/VULNERABILITY_PATTERNS.md).
 
@@ -113,6 +117,10 @@ For detailed patterns with full insecure/secure/recommended code, see [VULNERABI
 - For pure frontend/UI reviews with no on-chain interaction logic
 - For development best practices, testing, or Token-2022 compatibility guidance (use `solana-best-practices`)
 
+## Auditor Safety
+
+Never run an exploit PoC, fork harness or fixture that a third party sent you outside a sandbox. In October 2026 SEAL warned that fake white-hat researchers were sending Solana teams PoC kits whose `poc.mjs` ran `curl | sh` and hid a C2 URL in a field that looked like signature bytes. Read every script before you run it, and run it in a disposable VM or container with no keys, wallets or cloud credentials mounted. See the [SEAL advisory](https://radar.securityalliance.org/advisory-fake-white-hat-researchers-target-solana-protocols-with-malicious-exploit-pocs/).
+
 ## Rationalizations to Reject
 
 - "Anchor handles this automatically": Only if you use the correct types (`Signer<'info>`, `Account<'info, T>`, `Program<'info, T>`). Using raw `AccountInfo<'info>` bypasses all Anchor protections.
@@ -126,13 +134,13 @@ For detailed patterns with full insecure/secure/recommended code, see [VULNERABI
 - "We validate the account before CPI": After CPI returns, the account may have changed owner, been closed, or had lamports drained. Re-validate.
 - "Our state transitions are straightforward": Without explicit state machine enforcement, attackers can skip states or replay transitions.
 - "High code coverage means we're safe": Saber's comprehensive fuzzers missed a rounding bug worth $1M/day. Test economic invariants as well as code paths.
-- "The oracle gives us the price": A price without a staleness bound and confidence check is a stale/uncertain number. Solana has no native flash loans, but one atomic transaction can move a spot price, read it, and revert. Loopscale lost $5.8M pricing illiquid collateral off a manipulable source.
+- "The oracle gives us the price": A price without a staleness bound and confidence check is a stale/uncertain number. Solana has no native flash loans, but one atomic transaction can move a spot price, read it, and revert. Loopscale lost $5.8M in 2025 pricing illiquid collateral off a manipulable source.
 - "We support Token-2022, we use InterfaceAccount": `InterfaceAccount` proves the account is a token account, not that the mint is safe. A permanent delegate can burn your vault, a transfer fee makes received < sent, a transfer hook can reenter you. Screen extensions or allow-list mints.
 - "We credit the amount the user deposited": On a fee-on-transfer mint the vault receives less than the requested amount. Credit the measured balance delta (`after - before`), never the requested amount.
 - "The mint address can't change": With `MintCloseAuthority`, a mint can be closed and its address reused for a different account. Re-validate mint state instead of trusting a cached pubkey.
 - "Our program is upgradeable so we can fix bugs": A single-key upgrade authority is a rug and a single point of failure: a leaked key swaps in a draining program past every on-chain check. Use a multisig + timelock, or make it immutable.
 - "We seed randomness from the clock/slot": Clock, slot, and recent blockhash are predictable and validator-influenceable. Attackers grind or bias them. Use a VRF (Switchboard On-Demand, ORAO).
-- "The transaction was signed by the council, so it's authorized": Durable nonces let a signed transaction execute weeks later, out of context. Drift lost ~$270M this way. Bind privileged actions to program-enforced expiries and sequence numbers.
+- "The transaction was signed by the council, so it's authorized": Durable nonces let a signed transaction execute weeks later, out of context. Drift lost ~$285M this way. Bind privileged actions to program-enforced expiries and sequence numbers.
 - "Only our program can move tokens into this account": False for every SPL token account, PDA-owned ones and ATAs included. Anyone can transfer in without the recipient's consent, and anyone can send lamports with `system_program::transfer`. A live balance is an upper bound.
 - "A donation only makes the pool richer": Not when a check requires the balance to *equal* internal bookkeeping. Then a 1-unit donation blocks every instruction behind that check, and if withdrawals sit behind it, funds stay stuck until a program upgrade.
 - "It's just griefing, no funds are stolen": Rank griefing by how long it lasts and what it blocks. A permanent failure on a withdrawal path with no on-chain recovery is critical.
@@ -148,6 +156,12 @@ For detailed patterns with full insecure/secure/recommended code, see [VULNERABI
 - "Both assets are stablecoins, we count them at par": Then every path that turns secondary-asset value into a primary-asset claim (fee claims, yield, injections, combined balance checks) is a par swap an attacker can use during a depeg.
 - "Only our program can emit our events": Any program can write a `Program data:` line. A parser that loses track of the invocation stack after a CPI, or a webhook whose body is trusted without refetching the transaction, accepts events nobody emitted.
 - "Sponsorship needs a login, so it is safe": A login says who asked, not what the sponsor will pay. If the caller sets the priority fee or compute price, they set the sponsor's loss.
+- "The validator handles that collateral type separately": A type branch that returns early skips every shared check after it. Loopscale priced kySOL as zBTC this way. Run mint and decimals checks before the dispatch.
+- "The loan's rate is on chain, so its value is real": The seller set that rate. A vault that books an asset at its own terms lets the seller set the share price.
+- "Our API co-signs every action, so bad requests never land": The attacker builds the transaction, and the co-signer signs what its code does not know to reject. Loopscale's co-signer signed every attacker instruction.
+- "The upgrade went through the multisig": A multisig proves approval, not review. Compare the deployed build with the audited commit.
+- "That's the old program, nobody uses it": If its vaults still hold funds, it is in scope. Raydium lost $1.34M from pools deprecated in 2021.
+- "Governance is decentralized, the community will vote it down": At 2.9% turnout, seven wallets passed a BonkDAO proposal that took $20M. Count the cost to buy quorum.
 - "We block durable nonces, so admin freshness is handled": Blocking `AdvanceNonceAccount` only restores the default blockhash expiry. Check that every privileged handler has the guard, that any opt-out flag's setter is guarded too, and remember it does nothing against a stolen key.
 
 ## How This Skill Works
@@ -156,7 +170,7 @@ Follow these steps:
 
 1. Locate Solana programs: find `lib.rs` files under `programs/` and check for `#[program]`, `entrypoint!`, or Pinocchio markers.
 2. Determine the framework: Anchor (with protections), native Rust (manual checks), or Pinocchio (zero-copy, no protections).
-3. Scan for all attack vectors: check each instruction handler and account struct against 66 patterns in sections A-J.
+3. Scan for all attack vectors: check each instruction handler and account struct against 70 patterns in sections A-J.
 4. Report findings with severity, file location, vulnerable code, and recommended fix.
 5. Prioritize by severity: CRITICAL findings first, then HIGH, then MEDIUM.
 
@@ -230,6 +244,7 @@ Follow these steps:
 | F36 | Oracle Staleness & Confidence | CRITICAL | `get_price_no_older_than`, reject wide `conf`, apply `exponent` |
 | F37 | Manipulable Price Source | CRITICAL | No spot-AMM/illiquid oracle, TWAP + divergence circuit breaker |
 | F38 | Oracle Account Substitution | HIGH | Pin `feed_id` / oracle address, verify owner + `VerificationLevel` |
+| F67 | Collateral Identity Mismatch | CRITICAL | Deposited mint and decimals match the priced asset, checked before any per-type branch |
 
 ### Section G: Token-2022 / SPL Token Extensions
 
@@ -249,7 +264,7 @@ Follow these steps:
 | H45 | Zero-Copy / AccountLoader | MEDIUM | `load_init` on first init, `#[repr(C)]`, `#[account(zero)]` |
 | H46 | Insecure Randomness | HIGH | No clock/slot/blockhash randomness, use VRF |
 | H47 | Durable Nonce Replay | HIGH | Program-enforced expiry + sequence on privileged actions |
-| H48 | Upgrade Authority Risk | CRITICAL | Multisig + timelock or immutable, verify `programdata` authority |
+| H48 | Upgrade Authority Risk | CRITICAL | Multisig + timelock or immutable, verify `programdata` authority, close deprecated programs, diff builds against the audit |
 | H49 | Compute Budget Exhaustion | MEDIUM | Bound loops, cap collections, paginate cranks |
 | H50 | State Compression / cNFT | MEDIUM | Verify leaf + proof against on-chain root |
 | H51 | Address Lookup Table | LOW | Enforce account identity on-chain, never trust tx construction |
@@ -268,6 +283,8 @@ Follow these steps:
 | I59 | Unbounded Subsidy | MEDIUM | Compute subsidized amounts on chain, cap per user, provide a reclaim path |
 | I60 | Exposure Base / Grouping | HIGH | Cap = loss-absorbing funds, checked against the same quantity, grouped by explicit failure domain |
 | I61 | Denomination Collapse | MEDIUM-HIGH | Fees, yield and claims keep their source asset, solvency checked per asset |
+| I68 | Seller-Set Asset Terms | HIGH | Bound rates and terms of bought assets, mark at the lower of cost and model, cap NAV growth |
+| I69 | Governance Capture | HIGH | Votes from pre-locked tokens, quorum priced against buy cost, hold-up and outflow cap on treasury moves |
 
 ### Section J: On-Chain / Off-Chain Trust Boundary
 
@@ -278,6 +295,7 @@ Follow these steps:
 | J64 | Keeper Key on Unvalidated Input | MEDIUM-HIGH | Audit the input channel that steers the keeper key, along with the key |
 | J65 | Forged Transaction Provenance | MEDIUM-HIGH | Invocation-stack log parsing, signers from the message, webhooks refetched from RPC |
 | J66 | Sponsored Fee Payer | MEDIUM | Capped priority fee set on the server, decode before signing, session bound to the owner |
+| J70 | Co-Signer as Policy Boundary | HIGH | Every check the API makes before co-signing also runs in the program |
 
 ## Scanning Workflow
 
@@ -385,12 +403,13 @@ rg "no_allocator!|lazy_program_entrypoint" programs/
 ### Step 4.5: Scan Oracle, Token-2022, and Modern Patterns
 
 ```bash
-# Oracle security (F36-F38)
+# Oracle security (F36-F38, F67)
 rg "get_price_unchecked|load_price_feed_from_account_info" programs/   # unsafe/deprecated reads
 rg "get_price_no_older_than|get_feed_id_from_hex|PriceUpdateV2" programs/ # safe Pyth pattern (should exist)
 rg "PullFeedAccountData|get_value|switchboard" programs/               # Switchboard
 rg "conf|exponent|publish_time|max_stale|maximum_age" programs/        # staleness/confidence handling
 rg "reserve|vault.*amount.*/.*amount|sqrt_price|get_spot_price" programs/ # spot-AMM-as-oracle (F37)
+rg -n "fn (verify|validate)_\w*(collateral|oracle|asset)\w*" programs/ -A 60 | rg "match|return Ok\(\(\)\)" # F67 early return before the mint check
 
 # Token-2022 / extensions (G39-G43)
 rg "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" programs/             # hardcoded classic program
@@ -442,7 +461,7 @@ Triage every hit by its operator:
 
 Programs often get this right in one helper and wrong in another. When the main asset path uses a tolerant check, grep the helpers for secondary assets and newly added collateral, which is where a strict check tends to survive.
 
-### Step 4.7: Scan the Accounting Model (I55-I61)
+### Step 4.7: Scan the Accounting Model (I55-I61, I68-I69)
 
 Step 4.6 finds checks that exist and are wrong. This step finds accounting that is never checked. It is mostly reading, and these greps show where to read.
 
@@ -470,6 +489,12 @@ rg -n -i "fn parent|family|group" programs/ -A 6 | rg "\[\.\.|\[0\.\."
 
 # I61: value that loses its asset on the way to a claim
 rg -n -i "fn \w*claim\w*|accumulated_\w*fee|unclaimed" programs/ -A 20 | rg -i "mint|asset|primary"
+
+# I68: assets the vault takes on, valued on fields the seller set
+rg -n -i "fn \w*(sell|buy|purchase|refinance|assign)\w*" programs/ -A 40 | rg -i "rate|apy|interest|nav"
+
+# I69: voting weight from live balances, execution without a hold-up
+rg -n -i "quorum|vote_weight|voting_power" programs/ -B 3 -A 6 | rg -i "\.amount|snapshot|locked"
 
 # I54 rate-limiter variant: a live receipt balance valued and APY-gated
 rg -n -i "apy|max_rate|rate_limit" programs/ -B 6 -A 6 | rg "\.amount|require|return Err"
@@ -513,7 +538,7 @@ For each privileged instruction, answer the checklist in [H47 of VULNERABILITY_P
 
 Report it as: *"`transfer_admin`, `change_config` and `claim_fees` carry no program-enforced expiry or sequence number. A signature obtained today (durable nonce, social engineering, or an old hardware-wallet approval) stays executable indefinitely. Recommend an expiry and a sequence number, or a timelocked two-step flow with a guardian veto."* Flag single-step authority transfers here too, since they make this worse (B18).
 
-### Step 4.9: Scan the Off-Chain Trust Boundary (J62-J66)
+### Step 4.9: Scan the Off-Chain Trust Boundary (J62-J66, J70)
 
 Run this only when the repo ships the consumers (indexer, webhook receiver, keeper, worker, bot, transaction-building API) with the program. If it does, they are in scope: an attacker who cannot move funds on chain can often make a trusted keeper move them.
 
@@ -533,6 +558,9 @@ rg -n -i "webhook|app\.post|router\.post" --glob '!programs/**' . -A 20 | rg -i 
 
 # 5. J66: what does a sponsored fee payer sign?
 rg -n -i "feePayer\s*=|partialSign|sponsor|priorityFee|setComputeUnitPrice" --glob '!programs/**' . -B 4 -A 6
+
+# 6. J70: which checks exist only in the co-signing API?
+rg -n -i "cosigner|co_signer|api_signer|backend_signer" programs/ -B 3 -A 6
 ```
 
 Then trace one path end to end: instruction, emitted event, indexer row, keeper action, on-chain effect. At each hop, ask what an unprivileged attacker controls. For the first hop, ask how the consumer learned of the transaction (a webhook body, or a refetch from its own RPC) and how it decided which program wrote each log line. A wrapper program can CPI into yours and then log a fake event of its own. Look hard at consumer checks where both sides of a comparison come from the same event field: they read as validation and enforce nothing. Also check the queue for retry caps, a terminal failure state, and whether one job type can starve another.
@@ -595,7 +623,8 @@ Use the finding template below. Group by severity.
 - D30 Unsafe native account closure: account revival
 - F36 Oracle staleness & confidence: acting on stale/uncertain prices (Mango, Loopscale)
 - F37 Manipulable price source: spot/illiquid oracle moved in-tx (Loopscale, Nirvana)
-- H48 Program upgrade authority: single-key rug / full-fund compromise
+- H48 Program upgrade authority: single-key rug / full-fund compromise, deprecated programs still holding funds
+- F67 Collateral identity mismatch: a cheap token priced as an expensive one (Loopscale 2026)
 - I52 Donation-forced invariant failure *on a withdrawal path*: funds unwithdrawable without a program upgrade
 
 ### HIGH (Fix before mainnet)
@@ -631,6 +660,9 @@ Use the finding template below. Group by severity.
 - I53 Share-price inflation via donation: first depositor captures later deposits through rounding
 - I56 Rejecting adverse observations: the protocol quotes a pre-loss price it cannot update while informed holders exit
 - I58 Full-balance sweep vs measured delta: a donation is booked as proceeds or as yield
+- I68 Seller-set asset terms: an attacker-chosen rate inflates NAV for a same-bundle redemption (Loopscale 2026, CRITICAL when atomic)
+- I69 Governance capture: bought votes pass a treasury transfer (BonkDAO 2026)
+- J70 Co-signer as policy boundary: the API signs past a check the program never makes (Loopscale 2026)
 - J62 Unauthenticated event identity: an unprivileged attacker steers a trusted keeper key
 - I60 Exposure limit on the wrong base or grouping: one compliant position or shared-dependency failure exceeds the buffer and reaches senior funds
 
@@ -708,6 +740,10 @@ describe("security audit tests", () => {
   // F38: Oracle substitution
   it("rejects a price account for the wrong feed", async () => {});
 
+  // F67: Collateral identity
+  it("rejects every supported mint deposited under another collateral config", async () => {});
+  it("rejects collateral whose mint decimals differ from the config", async () => {});
+
   // G40: Fee-on-transfer over-credit
   it("credits only the received amount for a transfer-fee mint", async () => {});
 
@@ -768,6 +804,14 @@ describe("security audit tests", () => {
   // I61: Denomination
   it("settles a fee charged in a secondary asset in that asset", async () => {});
 
+  // I68: Seller-set terms
+  it("rejects buying a loan whose rate exceeds the vault limit", async () => {});
+  it("redeems at the pre-purchase price in the same transaction as a purchase", async () => {});
+
+  // I69: Governance
+  it("gives no voting weight to tokens deposited after the proposal was created", async () => {});
+  it("refuses to execute a treasury transfer before the hold-up period ends", async () => {});
+
   // J62: Event identity
   it("emits the signer's key, not a key passed in instruction data", async () => {});
   it("ignores an event that references another user's job id", async () => {});
@@ -776,6 +820,9 @@ describe("security audit tests", () => {
   it("ignores a Program data log written by a wrapper after a depth-2 CPI returns", async () => {});
   it("rejects a webhook body for a signature RPC cannot find", async () => {});
   it("refuses to sponsor a transaction whose priority fee exceeds the cap", async () => {});
+
+  // J70: replay each co-signed instruction with out-of-policy inputs and the co-signer's signature
+  it("rejects an out-of-policy action even when co-signed", async () => {});
 });
 ```
 
@@ -800,18 +847,23 @@ await program.methods.settleYield().accounts({ /* ... */ }).rpc();
 | Crema Finance | ~$8.8M | Missing owner check on passed "tick" account | A2, C21 |
 | Mango Markets | $115M | Oracle price manipulation (thin market, in-tx) | F36, F37 |
 | Loopscale (2025) | $5.8M | Illiquid collateral priced off manipulable spot source | F37 |
+| Loopscale (Nov 2026) | ~$933K, restored | kySOL priced as zBTC through a validator early return, then vault NAV inflated by a seller-set loan rate, every step co-signed by its API | F67, I68, J70 |
 | Nirvana (2022) | $3.5M | Bonding-curve price manipulation via flash loan | F37 |
-| DeFiTuna (2026) | ~$580K | Fixed-point truncation in solvency check + "empty = healthy" default | B12, B17 |
+| DeFiTuna (Jul 2026) | ~$580K | Fixed-point truncation in solvency check + "empty = healthy" default | B12, B17 |
 | Jet Protocol | -- | PDA without caller validation | A8 |
 | Saber Stable Swap | ~$1M/day potential | Rounding direction (round vs floor) | B12 |
 | Solend Rent Thief | ~0.008 SOL/iter | Non-atomic account init race condition | C27 |
-| Drift (2026) | ~$270-285M | Durable-nonce pre-signing of council multisig + social-engineered fake oracle | H47 (+ operational) |
+| Drift (Apr 2026) | ~$285M | Durable-nonce pre-signing of council multisig + social-engineered fake oracle | H47 (+ operational) |
+| Aquifer (Aug 2026) | ~$2.47M | Swap took a caller-supplied token program and unowned fake token accounts, paid out first, never checked the vault balance rose | A2, A5, I58 |
+| Across Solana relayer (Jul 2026) | <$4M | Relayer accepted forged deposit events with no discriminator or self-CPI origin check | J65 |
+| BonkDAO (Jul 2026) | ~$20M | Bought tokens passed a treasury transfer at 2.9% turnout | I69 |
+| Raydium legacy AMM V3 (Jun 2026) | $1.34M | Deprecated program never checked the LP mint on withdraw | A1, H48 |
 | Solana web3.js (2024) | ~$160-190K | Supply-chain: backdoored npm package stole keys | Operational |
-| Step Finance | $27.3M | Admin key compromise (social engineering) | Operational |
+| Step Finance (Jan 2026) | ~$27-30M | Admin key compromise (social engineering) | Operational |
 | ERC-4626 inflation attack (bug class, all chains) | varies | Share price read off a donatable balance, deposit rounds to zero | I53 |
 | Donation DoS (bug class, common audit finding) | liveness | `require_eq!` between a program-owned token balance and internal bookkeeping | I52 |
 
-The table labels the Drift, web3.js, and Step incidents operational because a review of on-chain program code cannot catch them. Auditors should still flag the underlying risk (durable-nonce assumptions, dependency supply chain, single-key admin authority).
+The table labels the Drift, web3.js, and Step incidents operational because a review of on-chain program code cannot catch them. Auditors should still flag the underlying risk (durable-nonce assumptions, dependency supply chain, single-key admin authority). BonkDAO had no code bug either: its governance parameters were the bug. Loopscale's code-level cause comes from one researcher's analysis, so treat it as unconfirmed until Loopscale publishes a post-mortem. Other 2026 losses came from leaked operator keys (validator operators, the Bloom and King trading bots) and are out of scope for a program review.
 
 ## Tools & Resources
 
@@ -845,10 +897,19 @@ The table labels the Drift, web3.js, and Step incidents operational because a re
 
 ### Incident Post-Mortems (2024-2026)
 - [Helius: Complete History of Solana Hacks](https://www.helius.dev/blog/solana-hacks)
+- [Immunefi: 2026 Solana Hacks](https://immunefi.com/blog/research/2026-solana-hacks/)
 - [Halborn: Loopscale Hack (2025)](https://www.halborn.com/blog/post/explained-the-loopscale-hack-april-2025)
+- [NullTX: Loopscale kySOL priced as zBTC (Nov 2026)](https://nulltx.com/loopscale-pauses-protocol-after-kysol-collateral-was-priced-as-zbtc-in-a-4597-sol-loan)
+- [Solana Compass: Loopscale Genesis Vault attack campaign (Nov 2026)](https://solanacompass.com/news/loopscale-pauses-protocol-after-week-long-attack-campaign-on-its-sol-and-usdc-genesis-vaults)
+- [Bitquery: Aquifer Exploit (2026)](https://bitquery.io/investigations/aquifer-solana-hack-2-5-million)
+- [Blackhart: Across Solana Forged-Deposit Relayer Drain (2026)](https://blackhart.io/hacks/across-solana-forged-deposit-relayer-drain)
+- [The Block: BonkDAO Governance Attack (2026)](https://www.theblock.co/post/407343/bonkdao-loses-20-million-following-malicious-governance-proposal-attack)
+- [Cryptonews: Raydium Legacy Pool Exploit (2026)](https://cryptonews.com/news/raydium-exploit-fake-lp-tokens-deprecated-solana-pools/)
+- [Halborn: Step Finance Hack (2026)](https://www.halborn.com/blog/post/explained-the-step-finance-hack-january-2026)
 - [CertiK: DeFiTuna Incident (2026)](https://www.certik.com/blog/defituna-incident-analysis)
 - [BlockSec: Drift Durable-Nonce Governance Compromise (2026)](https://blocksec.com/blog/drift-protocol-incident-multisig-governance-compromise-via-durable-nonce-exploitation)
 - [Chainalysis: Lessons from the Drift Hack (2026)](https://www.chainalysis.com/blog/lessons-from-the-drift-hack/)
+- [Solana: Durable Nonce Deprecation, SIMD-0723](https://solana.com/upgrades/durable-nonce-deprecation)
 - [Account Confusion Bug Class ($50M+)](https://medium.com/@tolgacohce/50m-bug-class-a-practical-guide-to-solana-account-confusion-afb01224d955)
 
 ### Official Documentation
